@@ -3,10 +3,13 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
-from app import app, retrieve, split_evidence, title_matches
+from app import app, cited_ids, retrieve, split_evidence, title_matches
 
 
 class AppTests(unittest.TestCase):
+    def test_citation_groups_and_unknown_ids(self):
+        self.assertEqual(cited_ids('Evidence [resume-1, job-2] and [job-99]. Ignore [resume-3 is prose].'), {'resume-1', 'job-2', 'job-99'})
+
     def test_related_titles_and_unrelated_titles(self):
         self.assertTrue(title_matches('Senior Machine Learning Engineer', 'AI Engineer'))
         self.assertFalse(title_matches('Data Engineer', 'AI Engineer'))
@@ -38,12 +41,13 @@ class AppTests(unittest.TestCase):
         call = {'id': 'call-1', 'type': 'function', 'function': {'name': 'search_evidence', 'arguments': '{"source":"resume","query":"Python"}'}}
         req = httpx.Request('POST', 'https://example.test')
         first = httpx.Response(200, json={'choices': [{'message': {'role': 'assistant', 'content': None, 'tool_calls': [call]}}]}, request=req)
-        second = httpx.Response(200, json={'choices': [{'message': {'role': 'assistant', 'content': 'Python work [resume-1].'}}]}, request=req)
+        second = httpx.Response(200, json={'choices': [{'message': {'role': 'assistant', 'content': 'Python work [resume-1, job-99].'}}]}, request=req)
         with patch.dict('os.environ', {'LLM_API_KEY': 'test-key', 'APP_ACCESS_TOKEN': 'secret'}), patch('httpx.AsyncClient.post', new=AsyncMock(side_effect=[first, second])):
             response = TestClient(app).post('/api/agent', headers={'x-app-token': 'secret'}, json={'resume': 'Python experience. ' * 5, 'job': 'Python engineer role. ' * 5})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['trace'][0]['source'], 'resume')
-        self.assertEqual(response.json()['unknown_citations'], [])
+        self.assertTrue(response.json()['has_citations'])
+        self.assertEqual(response.json()['unknown_citations'], ['job-99'])
 
     def test_job_search_filters_and_reports_failed_boards(self):
         async def fake_get(client, url):
@@ -59,3 +63,4 @@ class AppTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
