@@ -1,10 +1,11 @@
 import os
 import re
 import time
+import asyncio
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
@@ -14,6 +15,8 @@ app = FastAPI(title="Job Application Assistant")
 REQUESTS = Counter("assistant_requests_total", "Analysis requests", ["result"])
 LATENCY = Histogram("assistant_request_seconds", "Analysis duration")
 ROOT = Path(__file__).parent
+BOARDS = {"OpenAI": "openai", "Anthropic": "anthropic", "Databricks": "databricks", "Cloudflare": "cloudflare", "Stripe": "stripe"}
+JOB_REQUESTS = Counter("job_search_requests_total", "Job search requests", ["result"])
 
 
 class AnalyzeRequest(BaseModel):
@@ -53,6 +56,37 @@ def health():
 @app.get("/metrics")
 def metrics():
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/api/jobs")
+async def jobs(q: str = Query(default="", max_length=100), location: str = Query(default="", max_length=100), exclude_leadership: bool = True):
+    """Read a small curated set of public Greenhouse boards; no applicant data is sent."""
+    async def fetch(client, company, board):
+        try:
+            response = await client.get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs")
+            response.raise_for_status()
+            return company, response.json().get("jobs", [])
+        except (httpx.HTTPError, ValueError):
+            return company, None
+
+    async with httpx.AsyncClient(timeout=12) as client:
+        results = await asyncio.gather(*(fetch(client, company, board) for company, board in BOARDS.items()))
+    found, unavailable = [], []
+    for company, roles in results:
+        if roles is None:
+            unavailable.append(company)
+            continue
+        for role in roles:
+            title = role.get("title", "")
+            if exclude_leadership and re.search(r"\b(manager|management|head|lead|director|intern|internship)\b", title, re.I):
+                continue
+            city = (role.get("location") or {}).get("name", "")
+            url = role.get("absolute_url", "")
+            if q.lower() in title.lower() and location.lower() in city.lower() and url.startswith("https://"):
+                found.append({"id": f"{company}:{role.get('id')}", "company": company, "title": title, "location": city, "url": url, "updated_at": role.get("updated_at")})
+    found.sort(key=lambda item: item.get("updated_at") or "", reverse=True)
+    JOB_REQUESTS.labels("partial" if unavailable else "success").inc()
+    return {"jobs": found[:100], "unavailable": unavailable, "boards_checked": list(BOARDS)}
 
 
 @app.post("/api/analyze")
