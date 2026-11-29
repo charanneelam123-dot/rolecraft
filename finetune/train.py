@@ -3,7 +3,6 @@ import argparse
 import json
 from pathlib import Path
 
-from datasets import Dataset
 from peft import LoraConfig, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
 
@@ -34,7 +33,7 @@ def main():
         padding = 512 - len(input_ids)
         return {"input_ids": input_ids + [tokenizer.pad_token_id] * padding, "attention_mask": [1] * len(input_ids) + [0] * padding, "labels": labels + [-100] * padding}
 
-    dataset = Dataset.from_list(rows).map(encode, remove_columns=list(rows[0]))
+    dataset = [encode(row) for row in rows]
     trainer = Trainer(model=model, args=TrainingArguments(output_dir=args.output, num_train_epochs=2, per_device_train_batch_size=1, report_to="none", save_strategy="no"), train_dataset=dataset)
     trainer.train()
     trainer.model.save_pretrained(args.output)
