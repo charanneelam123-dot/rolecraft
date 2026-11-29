@@ -52,7 +52,7 @@ class AppTests(unittest.TestCase):
         req = httpx.Request('POST', 'https://example.test')
         first = httpx.Response(200, json={'choices': [{'message': {'role': 'assistant', 'content': None, 'tool_calls': [call]}}]}, request=req)
         second = httpx.Response(200, json={'choices': [{'message': {'role': 'assistant', 'content': 'Python work [resume-1, job-99].'}}]}, request=req)
-        with patch.dict('os.environ', {'LLM_API_KEY': 'test-key', 'APP_ACCESS_TOKEN': 'secret'}), patch('httpx.AsyncClient.post', new=AsyncMock(side_effect=[first, second])):
+        with patch.dict('os.environ', {'LLM_API_KEY': 'test-key', 'APP_ACCESS_TOKEN': 'secret'}), patch('httpx.AsyncClient.post', new=AsyncMock(side_effect=[first, second, second])):
             response = TestClient(app).post('/api/agent', headers={'x-app-token': 'secret'}, json={'resume': 'Python experience. ' * 5, 'job': 'Python engineer role. ' * 5})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['trace'][0]['source'], 'resume')
