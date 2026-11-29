@@ -139,6 +139,17 @@ async def jobs(q: str = Query(default="", max_length=100), location: str = Query
     return {"jobs": found[offset:offset + limit], "total": len(found), "offset": offset, "has_more": offset + limit < len(found), "unavailable": unavailable, "boards_checked": list(BOARDS), "includes_related_titles": q.strip().lower() in TITLE_ALIASES}
 
 
+def provider_error(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status in (401, 403):
+            return "The AI provider rejected its credentials. Check the Gemini API key and access in Render."
+        if status == 429:
+            return "The AI provider's quota or rate limit was reached. Try again later."
+        return f"The AI provider returned an error (HTTP {status}). Check the model and provider settings."
+    return "The AI provider could not complete the request. Check the provider settings and try again."
+
+
 @app.post("/api/analyze")
 async def analyze(request: AnalyzeRequest, x_app_token: str | None = Header(default=None)):
     started = time.monotonic()
@@ -170,7 +181,7 @@ async def analyze(request: AnalyzeRequest, x_app_token: str | None = Header(defa
         return {"answer": answer, "evidence": evidence, "unknown_citations": sorted(cited - valid), "has_citations": bool(cited)}
     except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
         REQUESTS.labels("error").inc()
-        raise HTTPException(502, "The model provider could not complete the request.") from exc
+        raise HTTPException(502, provider_error(exc)) from exc
     finally:
         LATENCY.observe(time.monotonic() - started)
 
@@ -216,6 +227,6 @@ async def agent(request: AnalyzeRequest, x_app_token: str | None = Header(defaul
         raise ValueError("Tool budget exceeded")
     except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         REQUESTS.labels("agent_error").inc()
-        raise HTTPException(502, "The AI provider could not complete the assistant request.") from exc
+        raise HTTPException(502, provider_error(exc)) from exc
     finally:
         LATENCY.observe(time.monotonic() - started)
