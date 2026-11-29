@@ -3,10 +3,15 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
-from app import app, retrieve, split_evidence
+from app import app, retrieve, split_evidence, title_matches
 
 
 class AppTests(unittest.TestCase):
+    def test_related_titles_and_unrelated_titles(self):
+        self.assertTrue(title_matches('Senior Machine Learning Engineer', 'AI Engineer'))
+        self.assertFalse(title_matches('Data Engineer', 'AI Engineer'))
+        self.assertTrue(title_matches('AI Engineer, Research', 'AI Engineer'))
+
     def test_retrieval_ranks_matching_evidence(self):
         chunks = split_evidence('Built a Python search service.\n\nManaged a retail shop.', 'resume')
         self.assertEqual(retrieve(chunks, 'Python search', 1)[0]['id'], 'resume-1')
@@ -26,13 +31,13 @@ class AppTests(unittest.TestCase):
 
     def test_job_search_filters_and_reports_failed_boards(self):
         async def fake_get(client, url):
-            if '/openai/' in url:
+            if '/anthropic/' in url:
                 return httpx.Response(200, json={'jobs': [{'id': 12, 'title': 'AI Engineer', 'location': {'name': 'Remote US'}, 'absolute_url': 'https://example.com/job/12'}]}, request=httpx.Request('GET', url))
             return httpx.Response(503, request=httpx.Request('GET', url))
         with patch('httpx.AsyncClient.get', new=fake_get):
             response = TestClient(app).get('/api/jobs?q=engineer&location=remote')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['jobs'][0]['id'], 'OpenAI:12')
+        self.assertEqual(response.json()['jobs'][0]['id'], 'Anthropic:12')
         self.assertIn('Stripe', response.json()['unavailable'])
 
 

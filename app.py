@@ -15,7 +15,22 @@ app = FastAPI(title="Job Application Assistant")
 REQUESTS = Counter("assistant_requests_total", "Analysis requests", ["result"])
 LATENCY = Histogram("assistant_request_seconds", "Analysis duration")
 ROOT = Path(__file__).parent
-BOARDS = {"OpenAI": "openai", "Anthropic": "anthropic", "Databricks": "databricks", "Cloudflare": "cloudflare", "Stripe": "stripe"}
+BOARDS = {"Anthropic": "anthropic", "Databricks": "databricks", "Cloudflare": "cloudflare", "Stripe": "stripe", "Airbnb": "airbnb", "Reddit": "reddit", "Figma": "figma", "Scale AI": "scaleai", "Discord": "discord", "MongoDB": "mongodb", "Instacart": "instacart", "Coinbase": "coinbase", "Robinhood": "robinhood", "Asana": "asana", "Gusto": "gusto", "Twilio": "twilio", "Brex": "brex", "Dropbox": "dropbox", "Duolingo": "duolingo"}
+TITLE_ALIASES = {
+    "ai engineer": ("ai engineer", "artificial intelligence engineer", "machine learning engineer", "ml engineer", "generative ai engineer", "llm engineer"),
+    "machine learning engineer": ("machine learning engineer", "ml engineer", "ai engineer"),
+    "ml engineer": ("ml engineer", "machine learning engineer", "ai engineer"),
+    "llm engineer": ("llm engineer", "generative ai engineer", "ai engineer"),
+}
+
+
+def title_matches(title: str, query: str) -> bool:
+    query = " ".join(query.lower().split())
+    normalized = " ".join(title.lower().split())
+    if not query:
+        return True
+    alternatives = TITLE_ALIASES.get(query, (query,))
+    return any(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", normalized) for phrase in alternatives)
 JOB_REQUESTS = Counter("job_search_requests_total", "Job search requests", ["result"])
 
 
@@ -59,8 +74,8 @@ def metrics():
 
 
 @app.get("/api/jobs")
-async def jobs(q: str = Query(default="", max_length=100), location: str = Query(default="", max_length=100), exclude_leadership: bool = True):
-    """Read a small curated set of public Greenhouse boards; no applicant data is sent."""
+async def jobs(q: str = Query(default="", max_length=100), location: str = Query(default="", max_length=100), exclude_leadership: bool = True, offset: int = Query(default=0, ge=0, le=10000), limit: int = Query(default=50, ge=1, le=100)):
+    """Read selected public Greenhouse boards; no applicant data is sent."""
     async def fetch(client, company, board):
         try:
             response = await client.get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs")
@@ -82,11 +97,11 @@ async def jobs(q: str = Query(default="", max_length=100), location: str = Query
                 continue
             city = (role.get("location") or {}).get("name", "")
             url = role.get("absolute_url", "")
-            if q.lower() in title.lower() and location.lower() in city.lower() and url.startswith("https://"):
+            if title_matches(title, q) and location.strip().lower() in city.lower() and url.startswith("https://"):
                 found.append({"id": f"{company}:{role.get('id')}", "company": company, "title": title, "location": city, "url": url, "updated_at": role.get("updated_at")})
     found.sort(key=lambda item: item.get("updated_at") or "", reverse=True)
     JOB_REQUESTS.labels("partial" if unavailable else "success").inc()
-    return {"jobs": found[:100], "unavailable": unavailable, "boards_checked": list(BOARDS)}
+    return {"jobs": found[offset:offset + limit], "total": len(found), "offset": offset, "has_more": offset + limit < len(found), "unavailable": unavailable, "boards_checked": list(BOARDS), "includes_related_titles": q.strip().lower() in TITLE_ALIASES}
 
 
 @app.post("/api/analyze")
