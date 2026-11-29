@@ -70,6 +70,14 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.json()['jobs'][0]['id'], 'Anthropic:12')
         self.assertIn('Stripe', response.json()['unavailable'])
 
+    def test_job_details_strip_html_and_reject_unknown_employer(self):
+        result = httpx.Response(200, json={'title': 'AI Engineer', 'content': '&lt;p&gt;Build AI tools&lt;/p&gt;&lt;script&gt;bad()&lt;/script&gt;'}, request=httpx.Request('GET', 'https://example.test'))
+        with patch('httpx.AsyncClient.get', new=AsyncMock(return_value=result)):
+            response = TestClient(app).get('/api/job-detail', params={'company': 'Anthropic', 'job_id': 12})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['description'], 'Build AI tools')
+        self.assertEqual(TestClient(app).get('/api/job-detail', params={'company': 'Unknown', 'job_id': 12}).status_code, 404)
+
 
 if __name__ == '__main__':
     unittest.main()
