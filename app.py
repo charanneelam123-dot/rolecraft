@@ -63,6 +63,11 @@ def index():
     return FileResponse(ROOT / "index.html")
 
 
+@app.get("/hero-art.webp")
+def hero_art():
+    return FileResponse(ROOT / "hero-art.webp", media_type="image/webp")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "model_configured": bool(os.getenv("LLM_API_KEY"))}
