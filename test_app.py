@@ -27,6 +27,16 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.json()['unknown_citations'], ['job-99'])
         self.assertTrue(response.json()['evidence'])
 
+    def test_quick_analysis_returns_audited_answer(self):
+        req = httpx.Request('POST', 'https://example.test')
+        draft = httpx.Response(200, json={'choices': [{'message': {'content': 'I deployed to production [resume-1].'}}]}, request=req)
+        corrected = httpx.Response(200, json={'choices': [{'message': {'content': 'I deployed applications [resume-1].'}}]}, request=req)
+        with patch.dict('os.environ', {'LLM_API_KEY': 'test-key', 'APP_ACCESS_TOKEN': 'secret'}), patch('httpx.AsyncClient.post', new=AsyncMock(side_effect=[draft, corrected])) as send:
+            response = TestClient(app).post('/api/analyze', headers={'x-app-token': 'secret'}, json={'resume': 'Deployed applications using cloud services. ' * 3, 'job': 'Seeking an engineer with cloud deployment experience. ' * 3})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['answer'], 'I deployed applications [resume-1].')
+        self.assertEqual(send.await_count, 2)
+
     def test_analysis_requires_configuration(self):
         with patch.dict('os.environ', {}, clear=True):
             response = TestClient(app).post('/api/analyze', json={'resume': 'Experience with Python and building software. ' * 3, 'job': 'Seeking an engineer with Python and software experience. ' * 3})
