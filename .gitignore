@@ -2,3 +2,4 @@ __pycache__/
 .venv/
 .env
 finetune/output/
+finetune/comparison-results.json

@@ -1,6 +1,6 @@
 # Job Application Assistant
 
-A job application assistant that searches a small curated set of public employer boards, tracks opportunities in the browser, and retrieves excerpts from a resume and job posting for an OpenAI-compatible model. The current AI workflow is a fixed retrieval and analysis pipeline. It does not submit applications.
+A job application assistant that searches selected public employer boards and tracks opportunities in the browser. Its AI workspace offers a quick retrieval pipeline and a bounded tool-using assistant that searches the supplied resume and job description. It does not submit applications.
 
 ## Run locally
 
@@ -11,16 +11,19 @@ pip install -r requirements.txt
 $env:LLM_BASE_URL = 'http://127.0.0.1:3001/v1'
 $env:LLM_API_KEY = 'YOUR_FREELLMAPI_UNIFIED_KEY'
 $env:LLM_MODEL = 'gemini-3.1-flash-lite'
+$env:APP_ACCESS_TOKEN = 'CHOOSE_A_LONG_RANDOM_PASSWORD'
 uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000. Enter the unified key in your terminal environment, not in a source file. Requests send the provided resume and posting to your configured model provider. `/health` reports readiness and `/metrics` exposes request counts and latency.
 
-For a hosted service, use a cloud-reachable provider URL and store the API key in the hosting service's secret settings. A localhost gateway on your own computer cannot be reached from Render. The browser tracker is local to one browser and can be lost if browser storage is cleared. Job search covers only the named boards; results may be incomplete and update dates are not necessarily posting dates.
+For Gemini on a hosted service, set `LLM_BASE_URL` to `https://generativelanguage.googleapis.com/v1beta/openai`, set `LLM_MODEL` to an available Gemini model, and store `LLM_API_KEY` and a separate strong `APP_ACCESS_TOKEN` in the hosting service's secret settings. Enter the access password in the app; it stays in the current page rather than browser storage. A localhost gateway on your own computer cannot be reached from Render. The browser tracker is local to one browser and can be lost if browser storage is cleared. Job search covers only the named boards; results may be incomplete and update dates are not necessarily posting dates.
+
+The tool-using mode makes at most four model rounds and restricts the tool to searching the two supplied documents. It returns the tool trace and flags unknown citation IDs. It warns if both sources were not searched. These checks do not prove that citations support claims or prevent all prompt injection. The quick mode uses BM25-style lexical ranking. No account system or cross-device persistence is provided. The shared access password and in-memory 30-request-per-minute limit are basic single-instance protections, not a substitute for production identity, distributed rate limiting, and abuse monitoring.
 
 ## Checks and evaluation
 
-Run `python -m unittest -v` and `python evaluate.py`. The latter is a three-case synthetic retrieval smoke test, not a benchmark of answer quality, citation support, or prompt injection resistance. The `/metrics` endpoint records request totals and latency; it does not evaluate user outcomes. No fine-tuning run or model comparison is claimed.
+Run `python -m unittest -v` and `python evaluate.py`. The latter is a three-case synthetic retrieval smoke test, not a benchmark of answer quality, citation support, or prompt injection resistance. The `/metrics` endpoint records request totals and latency; it does not evaluate user outcomes. The small `finetune/train-demo.jsonl` and `finetune/heldout-demo.jsonl` files are fictional examples for pipeline testing, not real user data. No fine-tuning run or model comparison is claimed until one has actually been completed and documented.
 
 ## Fine-tuning experiment
 
@@ -38,4 +41,4 @@ Build with `docker build -t job-assistant .`. Run with the appropriate `LLM_API_
 
 ## Current boundaries
 
-Retrieval is lexical and in memory, and citation validation checks IDs rather than whether cited text supports a claim. The application has no user authentication or persistent storage. The fixed workflow does not yet include a tool-using agent, and the fine-tuning adapter is not integrated into serving. No model accuracy or deployment result is claimed.
+Retrieval is lexical and in memory, and citation validation checks IDs rather than whether cited text supports a claim. The application has no individual user accounts or durable storage. The fine-tuning adapter is not integrated into serving. No model accuracy result is claimed.
