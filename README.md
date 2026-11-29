@@ -1,6 +1,6 @@
 # Job Application Assistant
 
-A local job application assistant that retrieves excerpts from a resume and job posting, asks an OpenAI-compatible model to assess the match, and shows the cited evidence. The current workflow is a fixed retrieval and analysis pipeline. It does not submit applications.
+A job application assistant that searches a small curated set of public employer boards, tracks opportunities in the browser, and retrieves excerpts from a resume and job posting for an OpenAI-compatible model. The current AI workflow is a fixed retrieval and analysis pipeline. It does not submit applications.
 
 ## Run locally
 
@@ -15,6 +15,12 @@ uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000. Enter the unified key in your terminal environment, not in a source file. Requests send the provided resume and posting to your configured model provider. `/health` reports readiness and `/metrics` exposes request counts and latency.
+
+For a hosted service, use a cloud-reachable provider URL and store the API key in the hosting service's secret settings. A localhost gateway on your own computer cannot be reached from Render. The browser tracker is local to one browser and can be lost if browser storage is cleared. Job search covers only the named boards; results may be incomplete and update dates are not necessarily posting dates.
+
+## Checks and evaluation
+
+Run `python -m unittest -v` and `python evaluate.py`. The latter is a three-case synthetic retrieval smoke test, not a benchmark of answer quality, citation support, or prompt injection resistance. The `/metrics` endpoint records request totals and latency; it does not evaluate user outcomes. No fine-tuning run or model comparison is claimed.
 
 ## Fine-tuning experiment
 

@@ -24,6 +24,17 @@ class AppTests(unittest.TestCase):
             response = TestClient(app).post('/api/analyze', json={'resume': 'Experience with Python and building software. ' * 3, 'job': 'Seeking an engineer with Python and software experience. ' * 3})
         self.assertEqual(response.status_code, 503)
 
+    def test_job_search_filters_and_reports_failed_boards(self):
+        async def fake_get(client, url):
+            if '/openai/' in url:
+                return httpx.Response(200, json={'jobs': [{'id': 12, 'title': 'AI Engineer', 'location': {'name': 'Remote US'}, 'absolute_url': 'https://example.com/job/12'}]}, request=httpx.Request('GET', url))
+            return httpx.Response(503, request=httpx.Request('GET', url))
+        with patch('httpx.AsyncClient.get', new=fake_get):
+            response = TestClient(app).get('/api/jobs?q=engineer&location=remote')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['jobs'][0]['id'], 'OpenAI:12')
+        self.assertIn('Stripe', response.json()['unavailable'])
+
 
 if __name__ == '__main__':
     unittest.main()
