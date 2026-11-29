@@ -18,8 +18,8 @@ class AppTests(unittest.TestCase):
 
     def test_analysis_returns_evidence_and_flags_unknown_citation(self):
         provider = httpx.Response(200, json={'choices': [{'message': {'content': 'Python experience [resume-1]. Other [job-99].'}}]}, request=httpx.Request('POST', 'https://example.test'))
-        with patch.dict('os.environ', {'LLM_API_KEY': 'test-key'}), patch('httpx.AsyncClient.post', new=AsyncMock(return_value=provider)):
-            response = TestClient(app).post('/api/analyze', json={'resume': 'Built Python services and search applications. ' * 3, 'job': 'Seeking a Python engineer to build search services. ' * 3})
+        with patch.dict('os.environ', {'LLM_API_KEY': 'test-key', 'APP_ACCESS_TOKEN': 'test-password'}), patch('httpx.AsyncClient.post', new=AsyncMock(return_value=provider)):
+            response = TestClient(app).post('/api/analyze', headers={'x-app-token': 'test-password'}, json={'resume': 'Built Python services and search applications. ' * 3, 'job': 'Seeking a Python engineer to build search services. ' * 3})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['unknown_citations'], ['job-99'])
         self.assertTrue(response.json()['evidence'])
@@ -28,6 +28,22 @@ class AppTests(unittest.TestCase):
         with patch.dict('os.environ', {}, clear=True):
             response = TestClient(app).post('/api/analyze', json={'resume': 'Experience with Python and building software. ' * 3, 'job': 'Seeking an engineer with Python and software experience. ' * 3})
         self.assertEqual(response.status_code, 503)
+
+    def test_provider_requires_access_password(self):
+        with patch.dict('os.environ', {'LLM_API_KEY': 'test-key', 'APP_ACCESS_TOKEN': 'secret'}):
+            response = TestClient(app).post('/api/agent', json={'resume': 'Python experience. ' * 5, 'job': 'Python engineer role. ' * 5})
+        self.assertEqual(response.status_code, 401)
+
+    def test_agent_executes_bounded_evidence_tools(self):
+        call = {'id': 'call-1', 'type': 'function', 'function': {'name': 'search_evidence', 'arguments': '{"source":"resume","query":"Python"}'}}
+        req = httpx.Request('POST', 'https://example.test')
+        first = httpx.Response(200, json={'choices': [{'message': {'role': 'assistant', 'content': None, 'tool_calls': [call]}}]}, request=req)
+        second = httpx.Response(200, json={'choices': [{'message': {'role': 'assistant', 'content': 'Python work [resume-1].'}}]}, request=req)
+        with patch.dict('os.environ', {'LLM_API_KEY': 'test-key', 'APP_ACCESS_TOKEN': 'secret'}), patch('httpx.AsyncClient.post', new=AsyncMock(side_effect=[first, second])):
+            response = TestClient(app).post('/api/agent', headers={'x-app-token': 'secret'}, json={'resume': 'Python experience. ' * 5, 'job': 'Python engineer role. ' * 5})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['trace'][0]['source'], 'resume')
+        self.assertEqual(response.json()['unknown_citations'], [])
 
     def test_job_search_filters_and_reports_failed_boards(self):
         async def fake_get(client, url):
