@@ -142,6 +142,8 @@ async def jobs(q: str = Query(default="", max_length=100), location: str = Query
 def provider_error(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
+        if status == 400 and ("API_KEY_INVALID" in exc.response.text or "API key not valid" in exc.response.text):
+            return "The Gemini API key is invalid. Add a valid Google AI Studio API key in Render."
         if status in (401, 403):
             return "The AI provider rejected its credentials. Check the Gemini API key and access in Render."
         if status == 429:
