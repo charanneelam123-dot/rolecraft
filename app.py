@@ -5,8 +5,10 @@ import asyncio
 import json
 import math
 import secrets
+import html
 from collections import deque
 from pathlib import Path
+from html.parser import HTMLParser
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Header, Request
@@ -153,6 +155,50 @@ async def jobs(q: str = Query(default="", max_length=100), location: str = Query
     found.sort(key=lambda item: item.get("updated_at") or "", reverse=True)
     JOB_REQUESTS.labels("partial" if unavailable else "success").inc()
     return {"jobs": found[offset:offset + limit], "total": len(found), "offset": offset, "has_more": offset + limit < len(found), "unavailable": unavailable, "boards_checked": list(BOARDS), "includes_related_titles": q.strip().lower() in TITLE_ALIASES}
+
+
+class JobTextParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "style"}:
+            self.hidden += 1
+        elif tag in {"p", "br", "li", "h1", "h2", "h3", "div"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in {"script", "style"} and self.hidden:
+            self.hidden -= 1
+        elif tag in {"p", "li", "h1", "h2", "h3", "div"}:
+            self.parts.append("\n")
+
+    def handle_data(self, text):
+        if not self.hidden:
+            self.parts.append(text)
+
+
+@app.get("/api/job-detail")
+async def job_detail(company: str = Query(max_length=100), job_id: int = Query(gt=0)):
+    """Fetch a posting from an approved employer, never an arbitrary URL."""
+    board = BOARDS.get(company)
+    if not board:
+        raise HTTPException(404, "Employer not available.")
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            response = await client.get(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}")
+            response.raise_for_status()
+            data = response.json()
+        parser = JobTextParser()
+        parser.feed(html.unescape(data.get("content") or ""))
+        text = re.sub(r"\n{3,}", "\n\n", "".join(parser.parts)).strip()
+        if not text:
+            raise HTTPException(404, "This job has no description available.")
+        return {"company": company, "title": data.get("title", ""), "description": text[:30000]}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, "Could not load this job description.") from exc
 
 
 def provider_error(exc: Exception) -> str:
