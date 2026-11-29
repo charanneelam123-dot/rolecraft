@@ -26,6 +26,7 @@ TITLE_ALIASES = {
     "ml engineer": ("ml engineer", "machine learning engineer", "ai engineer"),
     "llm engineer": ("llm engineer", "generative ai engineer", "ai engineer"),
 }
+BOARDS.update({"Datadog": "datadog", "CoreWeave": "coreweave"})
 
 
 def title_matches(title: str, query: str) -> bool:
