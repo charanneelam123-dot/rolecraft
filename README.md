@@ -45,3 +45,8 @@ Build with `docker build -t job-assistant .`. Run with the appropriate `LLM_API_
 
 Retrieval is lexical and in memory, and citation validation checks IDs rather than whether cited text supports a claim. The application has no individual user accounts or durable storage. The fine-tuning adapter is not integrated into serving. No model accuracy result is claimed.
 
+
+
+## License
+
+Original project code is available under the [MIT License](LICENSE). The license covers the project code. Artwork, external model weights, job listings and user-supplied documents are outside its scope.
